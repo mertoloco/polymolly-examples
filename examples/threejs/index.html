@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Poly Molly · three.js moving parts</title>
+  <style>html, body { margin: 0; height: 100%; background: #8a8a8a; } button { position: fixed; top: 16px; left: 16px; font: 600 16px system-ui; padding: 10px 16px; }</style>
+</head>
+<body>
+<button id="toggle">Open doors</button>
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+                 "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+<script type="module">
+// A Poly Molly GLB with moving parts: every part is its own node, origin on the hinge or axle, at rest (closed).
+// Its glTF extras (three: object.userData.polymolly.part) say how it moves:
+//   { kind: 'rotate' | 'slide' | 'spin', axis: [x, y, z], range: [min, max], open: <the open end> }  radians / meters
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const MODEL = './passenger-car.glb';   // download it from https://polymolly.dev/model/passenger-car (GLB) next to this file
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(devicePixelRatio);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8a8a8a);
+const sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.position.set(4, 8, 6);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 2.2), sun);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(5, 3, 6);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.7, 0);
+
+const parts = [];   // { node, part, rest: quaternion, restPos }
+new GLTFLoader().load(MODEL, (gltf) => {
+  scene.add(gltf.scene);
+  gltf.scene.traverse((o) => {
+    const part = o.userData?.polymolly?.part;
+    if (part && part.kind !== 'spin') parts.push({ node: o, part, rest: o.quaternion.clone(), restPos: o.position.clone() });
+  });
+  document.querySelector('#toggle').textContent = `Open ${parts.length} part(s)`;
+});
+
+let target = 0, t = 0;
+document.querySelector('#toggle').onclick = () => { target = target ? 0 : 1; };
+/** t = 0 rest (closed) … 1 open */
+function setOpen(p, k) {
+  const amount = p.part.open * k, axis = new THREE.Vector3(...p.part.axis).normalize();
+  if (p.part.kind === 'slide') p.node.position.copy(p.restPos).addScaledVector(axis, amount);
+  else p.node.quaternion.copy(p.rest).multiply(new THREE.Quaternion().setFromAxisAngle(axis, amount));
+}
+renderer.setAnimationLoop(() => {
+  t += (target - t) * 0.08;
+  for (const p of parts) setOpen(p, t);
+  controls.update();
+  renderer.render(scene, camera);
+});
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+</script>
+</body>
+</html>
